@@ -1,36 +1,56 @@
-# Mono-x
+﻿# Mono-x
 
-Mono-x is a multi-component software project organized around microservices, instrumentation, telemetry collection, stream processing, and a dashboard. The repository brings these components together in one place so they can be developed and documented as a coordinated system.
+Mono-x is a small observability demo stack for microservice-style applications. It collects traces, metrics, and logs with OpenTelemetry, forwards telemetry through an OpenTelemetry Collector to RabbitMQ, processes the stream with Bytewax, and displays live/analyzed results in a FastAPI + React dashboard.
 
-> **Note:** The project description below is based on the repository's visible top-level folders. Add or adjust implementation details, exact commands, and technology versions to match the current code before publishing.
+## What this repository contains
 
-## Repository Structure
+- **`microservices/`** – Sample services that generate telemetry:
+  - `api-gateway` (Node.js/Express): proxies requests to the quote service.
+  - `quote-service` (Python/FastAPI): provides normal, slow, N+1-style, and PII/logging endpoints for demo scenarios.
+- **`instrumentation/`** – Wrapper scripts for running services with OpenTelemetry auto-instrumentation.
+- **`infra/otel-collector/`** – OpenTelemetry Collector configuration and Docker Compose setup.
+- **`stream-processor/`** – Bytewax-based telemetry consumer/processor.
+- **`dashboard/`** – Real-time dashboard:
+  - `backend` (FastAPI + SQLite + WebSocket): stores and serves alerts/metrics.
+  - `frontend` (React + Vite): visualizes telemetry and analysis.
+- **`docs-auto-instrumentation/`** – Notes and reference material for auto-instrumentation.
+- **`formats/`** – Sample telemetry payloads/formats.
+
+## Architecture (high level)
 
 ```text
-Mono-x/
-├── auto-instumentation docs/  # Documentation related to automatic instrumentation
-├── dashboard/                # Dashboard application and its UI
-├── formats/                   # Shared data formats or schemas
-├── infra/
-│   └── otel-collector/        # OpenTelemetry Collector infrastructure/configuration
-├── instrumentation/           # Instrumentation code and setup
-├── microservices/             # Application microservices
-└── stream-processor/          # Stream-processing component
+Microservices (API Gateway / Quote Service)
+        |
+        |  OTLP (traces, metrics, logs)
+        v
+OpenTelemetry Collector
+        |
+        |  OTLP JSON messages
+        v
+RabbitMQ (otel-telemetry stream/queue)
+        |
+        v
+Bytewax stream processor
+        |
+        v
+Dashboard backend (FastAPI / WebSocket / SQLite)
+        |
+        v
+Dashboard frontend (React)
 ```
 
-Folder names and responsibilities are described at a high level; consult each directory's files for its exact implementation.
+> The exact flow depends on local configuration. Review the component configs before running in your environment.
 
-## Main Components
+## Prerequisites
 
-- **Microservices:** Application services that make up the system.
-- **Instrumentation:** Code and configuration used to generate application telemetry.
-- **Auto-instrumentation documentation:** Guidance for automatic instrumentation.
-- **OpenTelemetry Collector:** Infrastructure configuration for receiving, processing, and exporting telemetry.
-- **Stream processor:** Component for processing streaming data.
-- **Dashboard:** User interface for viewing project data or system information.
-- **Formats:** Shared formats, schemas, or data definitions used across components.
+Use the versions required by each component. In practice you will need:
 
-## Getting Started
+- Docker + Docker Compose (for the OpenTelemetry Collector)
+- Python 3.10+ (backend, stream processor, Python service/instrumentation)
+- Node.js 18+ (API gateway and frontend)
+- RabbitMQ (with the stream plugin enabled if you use stream queues)
+
+## Local setup
 
 ### 1. Clone the repository
 
@@ -39,77 +59,109 @@ git clone https://github.com/yogesh-84/Mono-x.git
 cd Mono-x
 ```
 
-### 2. Inspect the component instructions
+### 2. Configure environment
 
-Before starting the services, review the documentation and configuration in the relevant folders:
+The repository includes local-development defaults, but you should review them before running:
 
-- `auto-instumentation docs/`
-- `infra/otel-collector/`
-- `instrumentation/`
-- `microservices/`
-- `stream-processor/`
-- `dashboard/`
+- `infra/otel-collector/config.yaml` – collector receivers/exporters and RabbitMQ connection.
+- `infra/otel-collector/docker-compose.yaml` – collector container ports.
+- `dashboard/backend/.env.example` – backend environment variables (copy to `.env` if needed).
 
-Install the runtimes and dependencies specified by each component's own manifest or documentation.
+Do not commit secrets, credentials, or local databases.
 
-### 3. Configure environment variables
+### 3. Start the OpenTelemetry Collector
 
-Check the component documentation for required environment variables, service endpoints, ports, and credentials. Do not commit secrets or production credentials to the repository.
-
-### 4. Run the components
-
-Start each component using the commands documented in its directory. The exact startup order and commands depend on the current configuration, so they are intentionally not guessed here.
-
-## Architecture Overview
-
-At a high level, the repository is organized around this flow:
-
-```text
-Microservices
-     |
-     v
-Instrumentation
-     |
-     v
-OpenTelemetry Collector
-     |
-     v
-Stream Processor
-     |
-     v
-Dashboard
+```bash
+cd infra/otel-collector
+docker compose up -d
 ```
 
-This is a conceptual view based on the repository's directory names. Confirm the actual data flow, protocols, and integrations from the implementation and configuration files.
+The collector listens on:
 
-## Configuration and Documentation
+- `4317` (OTLP gRPC)
+- `4318` (OTLP HTTP)
 
-Refer to the documentation inside the component directories for:
+### 4. Start the dashboard backend
 
-- Required software versions and dependencies
-- Environment variables and configuration files
-- Ports, endpoints, and service communication
-- Local development and startup commands
-- Testing and troubleshooting
+```bash
+cd dashboard/backend
+python -m venv .venv
+# Activate the virtual environment for your shell
+pip install fastapi uvicorn aiosqlite python-dotenv google-generativeai
+python main.py
+```
 
-## Development
+Backend default: `http://localhost:8000` (API docs at `/docs`).
 
-When contributing changes:
+### 5. Start the dashboard frontend
 
-1. Create a feature branch.
-2. Keep changes scoped to the relevant component.
-3. Update the relevant documentation when configuration or behavior changes.
-4. Test the affected component before opening a pull request.
+```bash
+cd dashboard/frontend
+npm install
+npm run dev
+```
+
+Frontend default: `http://localhost:5173`.
+
+### 6. Start the sample microservices (instrumented)
+
+API gateway:
+
+```bash
+cd microservices/api-gateway
+npm install
+OTEL_SERVICE_NAME=api-gateway ../../instrumentation/node-wrapper/run_instrumented.sh node index.js
+```
+
+Quote service:
+
+```bash
+cd microservices/quote-service
+python -m venv .venv
+# Activate the virtual environment for your shell
+pip install -r requirements.txt
+OTEL_SERVICE_NAME=quote-service ../../instrumentation/python-wrapper/run_instrumented.sh python main.py
+```
+
+### 7. Start the stream processor
+
+```bash
+cd stream-processor
+python -m venv .venv
+# Activate the virtual environment for your shell
+pip install -r requirements.txt
+python -m bytewax.run dataflow:flow
+```
+
+## Demo endpoints
+
+API gateway (default `http://localhost:3001`):
+
+- `GET /api/health`
+- `GET /api/proxy-quote`
+- `GET /api/proxy-slow-quote`
+- `GET /api/proxy-n-plus-1`
+- `GET /api/proxy-pii?email=test@example.com`
+
+Quote service (default `http://localhost:5000`):
+
+- `GET /api/health`
+- `GET /api/quote`
+- `GET /api/slow-quote`
+- `GET /api/n-plus-1`
+- `GET /api/pii?email=test@example.com`
+
+## Notes
+
+- `start.sh` is provided as a convenience script for a local Linux setup; review and adapt paths/commands before using it.
+- The dashboard backend stores local state in `telemetry.db` (SQLite). Database files are ignored by Git.
+- Sample telemetry/log artifacts should not be committed.
 
 ## Security
 
-- Keep API keys, passwords, tokens, and private endpoints out of source control.
-- Use environment variables or an appropriate secret-management solution.
-- Review configuration files before sharing logs or deployment details publicly.
-
-## License
-
-No license information is specified in this README. Add the project's chosen license and a `LICENSE` file before granting reuse or redistribution permissions.
+- Do not hardcode real credentials in source control.
+- Use environment variables or a local `.env` file for secrets.
+- Review collector/exporter settings before exposing services outside a local machine.
 
 ## Maintainer
 
