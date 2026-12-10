@@ -1,4 +1,4 @@
-# Python
+﻿# Python
 venv/
 .venv/
 __pycache__/
@@ -17,16 +17,18 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Persistence & Logs
+# Local data / logs
 *.log
-# *.db
+*.db
+*.sqlite
 *.sqlite3
-!/data/
+*.pid
+/data/
 .env
 .env.*
 !.env.example
 
-# IDEs & OS
+# IDE / OS
 .vscode/
 .idea/
 *.swp
